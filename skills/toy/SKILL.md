@@ -1,6 +1,6 @@
 ---
 name: toy
-description: "通过 Toy CLI 完成 B站 Toy 平台的创作者操作（发布 / 更新 / 预览 / 查询 / 视频绑定 / 排查）。触发词：Toy 发布、发布 Toy、toy create、上传 Toy、Toy 更新、toy update、改 Toy 封面、改 Toy 密码、Toy 预览、Toy 提交审核、我的 Toy、toy mylist、Toy 列表、Toy 统计、toy stats、Toy PV/UV、Toy 登录、toy login、Toy 发布记录、toy history、toy cli、Toy 白屏、Toy 404、Toy 页面打不开、Toy 资源路径、Toy slug、Toy 绑定视频、绑视频、解绑视频、toy video、Toy 绑了哪些视频、视频页挂 Toy 入口、toy video mine。当用户需要把本地前端项目/HTML/zip 发布或更新到 Toy 平台、查看自己的 Toy、看访问统计、把视频与 Toy 绑定或解绑、排查发布后页面白屏/资源 404，或管理本地发布记录时使用此 skill。"
+description: "通过 Toy CLI 完成 B站 Toy 平台的创作者操作（发布 / 更新 / 预览 / 查询 / 视频绑定 / 通知 / 共享存储 / 排查）。触发词：Toy 发布、发布 Toy、toy create、上传 Toy、Toy 更新、toy update、改 Toy 封面、改 Toy 密码、Toy 预览、Toy 提交审核、我的 Toy、toy mylist、Toy 列表、Toy 统计、toy stats、Toy PV/UV、Toy 登录、toy login、Toy 发布记录、toy history、toy cli、Toy 白屏、Toy 404、Toy 页面打不开、Toy 资源路径、Toy slug、Toy 绑定视频、绑视频、解绑视频、toy video、Toy 绑了哪些视频、视频页挂 Toy 入口、toy video mine、Toy 通知、我有什么通知、toy notify、入选今日推荐、入选每周必玩、Toy 共享存储、shared-storage。当用户需要把本地前端项目/HTML/zip 发布或更新到 Toy 平台、查看自己的 Toy、看访问统计、把视频与 Toy 绑定或解绑、查创作者通知、管理共享存储，或排查发布后页面白屏/资源 404，或管理本地发布记录时使用此 skill。"
 license: MIT
 ---
 
@@ -22,6 +22,7 @@ license: MIT
 | 没装 `toy` / `command -v toy` 为空 | 按 `references/installation.md` 安装，装完用 `toy version` 验证 |
 | 预检报 ERROR | 按 `references/content-checklist.md` 修完再传；ERROR 会拦住发布，硬传只会拿到报错 |
 | 预检只有 WARN | 不拦发布，但必须**逐条说给用户听**（WARN 不改退出码，不说等于没查） |
+| 提交审核报 `307009 缺少必要文件` | `--visibility public` 必须带 `--poster`（和 `--icon`），补上后用同参数重跑 |
 | 「预览 / 确认」是什么意思 | 不带 `--yes` 只上传生成 `preview_url`，**不提交**；必须拿到用户明确「提交」答复后才加 `--yes` |
 | 不确定命令或参数 | 跑 `toy --help-json`，不要凭记忆构造 flag |
 | 非交互环境提示需要 `--yes` | 这是预览/提交闸门，按铁律 2 走预览-确认，不要无脑绕过 |
@@ -138,6 +139,41 @@ toy login
 - `bind`/`unbind` 的 `--json` 只回显你传的那个标识，另一个为空是设计行为。
 - 解绑非破坏性（可以再绑回来），不必按铁律 5 确认；但解绑用户没点名的绑定关系要先问。
 
+### 7. 通知提醒：每次对话最多一次，顺带提、不打断
+
+平台会给作者发通知（入选今日推荐／每周必玩、审核未通过、作品处置及解除、能力申请结果、活动公告）。CLI 能查，但**提醒是你的事**，不是 CLI 的事 —— 它不会自己往终端喷提示。
+
+```bash
+toy notify --new --json
+```
+
+什么时候跑：**一次对话里最多一次**，且在用户要的事情**做完之后**。发布、更新、查列表、看统计这类主任务完成后顺手跑一次即可。
+
+不要在这些时候跑：
+
+- 主任务还没完成时（提醒不该插在发布流程中间）
+- 用户只是问问题、没动 CLI 时（没必要为此多跑一条命令）
+- 同一对话里已经跑过一次之后
+
+怎么说：`new_count` 为 0 就**什么都别说**。非 0 时用一两句话带过标题，并给出 `notification_url`，然后回到原来的话题。不要整段复述正文、不要做成一个新议题、不要追问用户要不要去看。
+
+几条约束：
+
+- **查通知失败就当没查**。超时、报错、登录态问题一律跳过，不提、不重试、不把它说成一次失败。
+- **`--new` 会推进本机的「已提醒」进度**，所以同一条不会提醒两次。想看而不推进用 `--peek`，想看全部用不带 `--new` 的 `toy notify`。
+- **这个命令不会清未读**。作者在网页端看到的未读角标只有他真的打开通知页才会清，你查多少次都不动它。所以别跟用户说「我已经帮你标记已读了」。
+- 「已提醒」进度是**按机器存的**。用户在多台设备上用同一个账号时，同一条通知可能被每台机器各提醒一次；重要通知别只依赖 `--new` 的进度判断。
+- 用户主动问「我有什么通知」时，跑不带 `--new` 的 `toy notify --json`（列最近的，不动提醒进度），这是查询不是提醒。
+
+### 8. 共享存储（shared-storage）是独立数据面，写操作不走审核
+
+`shared-storage` 管的是作品之间共享的存档数据，命令有 `create` / `list` / `detail` / `grant` / `revoke` / `delete`。**它不是 Toy 元信息，不生成预览、不进审核、没有确认闸门** —— 调用即生效。
+
+- `delete` 是破坏性操作（带 `--yes` 跳过确认），按铁律 5 先确认桶名与引用方：删桶会让所有引用它的作品读不到数据。
+- `grant` / `revoke` 是**按 uid 的点对点授权**，不是公开开关。给谁授权、收回谁，都要先跟用户确认 uid 是什么人。
+- 该族命令在 CLI v0.6.6 已存在，但**实测 `list` 会返回 404 / 「查询共享存档失败」**（平台侧对当前账号未开放）。遇到这种 404 直接告诉用户「这个能力当前不可用」，不要重试、不要换参数猜接口。
+- 具体参数以 `toy shared-storage --help-json` 为准。
+
 ## 典型工作流
 
 工作流只锚定**命令名 + 业务步骤**，具体参数 / flag / 取值都用 `--help-json` 取，避免与 CLI 漂移。
@@ -146,16 +182,20 @@ toy login
 
 1. 确认登录态（必要时 `toy login`）。
 2. **内容预检**：按铁律 3 对 `<path>` 做内容预检（参考 `references/content-checklist.md`），有 ERROR 先修；**有 WARN 要逐条说给用户听再往下走** —— WARN 不改退出码（仍是 0），汇总行照样写 `passed`，不说出口就等于没查。
-3. 跑 `create <path>`（带 `--json`，**不带 `--yes`**），`<path>` 可以是目录 / 单个 HTML / 现成 zip。元信息 flag（名称、slug、封面、图标、分类、可见性等）**以 `create --help-json` 的当前输出为准**，别照记忆列 —— 这几项会随版本增删。不传名称 / slug 时会从路径名推导。
+3. 跑 `create <path>`（带 `--json`，**不带 `--yes`**），`<path>` 可以是目录 / 单个 HTML / 现成 zip。元信息 flag（名称、slug、封面、图标、分类、可见性、主题、水印等）**以 `create --help-json` 的当前输出为准**，别照记忆列 —— 这几项会随版本增删。不传名称 / slug 时会从路径名推导。
+   - `--visibility public` **必须同时给 `--poster`**，否则预览能出、提交审核报 `307009 缺少必要文件`；`--icon` 同理。
+   - `--theme`（dark / light）只影响外层壳的背景与文字色，页面自身配色不受它影响；有项目实测首次 `create --theme light` 没落到服务端，需要带包体 `update` 一次才生效。
+   - `--app-only`（仅 App 内可玩）、`--watermark`（水印）都是新版本才有的开关，用之前先看 `--help-json` 的默认值。
 4. 拿到 `preview_url`，原样给用户，请用户在浏览器检查。
 5. **按铁律 2 主动发起显式确认**（摆出改动摘要、请用户明确回「提交」），拿到肯定答复后再 **同参数 + `--yes`** 重跑，提交审核。
 6. 解析返回的 `id`/`status` 给用户。
+7. **发布后自检**：拿到线上地址（`mylist` 或返回体里的 slug）后，实际打开一次或 `curl -sI` 确认 200、标题正确。提交成功不等于已上线 —— 审核通过前状态是审核中，别对用户说「已经上线了」。
 
 ### B. 更新已有 Toy
 
 1. 需要先知道 id：跑 `mylist`（带 `--json`）列出我的 Toy，从中选出目标 `id`。
 2. 带包体更新：先按铁律 3 对 `<path>` 做内容预检，再 `update <id> <path>`（不带 `--yes`）→ 拿 `preview_url` → **按铁律 2 主动发起显式确认** → 拿到肯定答复后同参数 + `--yes` 提交。**保留原 slug，别为改地址走删除-重建**（slug 发布后不可改）。
-3. 只改元信息（不带 path，无预览链接、直接提交）：可改哪些项看 `update --help-json`，按铁律 2 先告知再加 `--yes`。
+3. 只改元信息（不带 path，无预览链接、直接提交）：可改哪些项看 `update --help-json`，按铁律 2 先告知再加 `--yes`。**作品在审核中时，不带包体改元数据会被拒（`307034`）** —— 要么带包体一起更新，要么等审核结束再改。
 4. 改密码档：`--visibility password --access-password ...`；给现有密码档改密只传 `--access-password`。具体看 `--help-json`。
 
 ### C. 查看我的 Toy 与统计
@@ -188,6 +228,13 @@ toy login
 
 脚本/JSON 务必显式传 Toy id（不传会进交互选择，AI 环境会失败）；各命令收 id 的入口形态不同，以 `--help-json` 为准。
 
+### F. 管理共享存储
+
+1. `shared-storage list --json` 看当前有哪些存储桶（返回空、404 或「查询共享存档失败」都说明这个能力当前不可用，直接告诉用户，别重试）。
+2. `shared-storage create <name>` 新建；拿到 `storage-id` 后用 `shared-storage detail <storage-id>` 核对归属与配额。
+3. 授权 `shared-storage grant <storage-id> <uid>` / 收回 `shared-storage revoke <storage-id> <uid>`，按 uid 点对点，执行前确认 uid 是谁。
+4. 删除走 `shared-storage delete <storage-id> --yes`，属破坏性操作，按铁律 8 先确认桶名与引用方。
+
 ## 错误处理优先级
 
 1. 登录态失效（「登录态已失效」/ 会话失效 code）→ `toy login`，重试一次，不循环。
@@ -208,3 +255,6 @@ toy login
 - 不要循环重试登录态失效；不要把 session token 写进任何输出。
 - 不要对 `history clear` 这类破坏性命令未经确认就加 `--yes`。
 - 不要为绑定视频擅自解绑用户其他 Toy 上的绑定。
+- 不要把通知做成议题：`new_count` 为 0 时一个字都不说，非 0 时一两句带过就回到原话题；同一对话别查第二次；也不要说「已帮你标记已读」（`toy notify` 不清未读）。
+- 不要把 `shared-storage` 的 `create`/`grant`/`revoke`/`delete` 当成只读操作随手跑 —— 它们调用即生效，删除和收权都会立刻影响线上作品。
+- 不要把「提交成功」说成「已上线」：审核通过前作品是审核中状态，发布后要实际打开一次线上地址确认。
